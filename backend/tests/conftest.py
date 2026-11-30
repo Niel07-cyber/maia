@@ -3,6 +3,7 @@ back afterwards so tests never affect each other."""
 
 import hashlib
 import math
+import os
 import re
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -16,6 +17,9 @@ from maia.db import models  # noqa: F401  (registers the tables on Base.metadata
 from maia.db.base import Base
 from maia.db.models import EMBEDDING_DIMENSIONS
 from maia.db.seed import seed
+
+# Set before the settings are first read: the tests never call a real model.
+os.environ["PRELOAD_LITELLM"] = "false"
 
 TEST_DATABASE = "maia_test"
 

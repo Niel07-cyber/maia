@@ -1,5 +1,7 @@
+import json
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
+from typing import Any
 
 import pytest
 from fakes import ScriptedLLM, UnavailableLLM, call, say
@@ -140,3 +142,80 @@ def test_store_forgets_the_oldest_conversation() -> None:
     store.create()
 
     assert store.get(first.session_id) is None
+
+
+# ---------- streamed turns (Server-Sent Events) ----------
+
+
+def read_events(body: str) -> list[tuple[str, dict[str, Any]]]:
+    """Parse a Server-Sent Events body into (event, data) pairs."""
+    events = []
+    for block in body.strip().split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines())
+        events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+def test_stream_sends_tools_and_text_then_the_full_reply(
+    depot: Session, make_client: Callable[[ChatModel], TestClient]
+) -> None:
+    client = make_client(
+        ScriptedLLM([call("check_stock", part_number="BP-2207"), say("6 brake pads available.")])
+    )
+    session_id = start_session(client)
+
+    response = client.post(f"/api/sessions/{session_id}/messages/stream", json={"text": "Stock?"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = read_events(response.text)
+    kinds = [kind for kind, _ in events]
+    assert kinds[0] == "tool" and kinds[-1] == "reply"
+    assert events[0][1]["name"] == "check_stock" and events[0][1]["ok"] is True
+    streamed = "".join(data["delta"] for kind, data in events if kind == "text")
+    assert streamed.strip() == "6 brake pads available."
+    assert events[-1][1]["text"] == "6 brake pads available."
+    assert [e["name"] for e in events[-1][1]["events"]] == ["check_stock"]
+
+
+def test_stream_confirmation_runs_the_pending_action(
+    depot: Session, make_client: Callable[[ChatModel], TestClient]
+) -> None:
+    client = make_client(ScriptedLLM([WORK_ORDER, say("Work order opened.")]))
+    session_id = start_session(client)
+    first = read_events(
+        client.post(f"/api/sessions/{session_id}/messages/stream", json={"text": "Open"}).text
+    )
+    assert first[-1][1]["pending"][0]["tool"] == "create_work_order"
+
+    events = read_events(
+        client.post(f"/api/sessions/{session_id}/confirmation/stream", json={"approved": True}).text
+    )
+
+    tool = next(data for kind, data in events if kind == "tool")
+    assert tool["name"] == "create_work_order" and tool["confirmed"] is True
+    assert events[-1][0] == "reply"
+    assert events[-1][1]["text"] == "Work order opened."
+    assert depot.scalar(select(func.count()).select_from(WorkOrder)) == 1
+
+
+def test_stream_reports_an_unavailable_model_as_an_error_event(
+    make_client: Callable[[ChatModel], TestClient],
+) -> None:
+    client = make_client(UnavailableLLM())
+    session_id = start_session(client)
+
+    response = client.post(f"/api/sessions/{session_id}/messages/stream", json={"text": "Hi"})
+
+    kind, data = read_events(response.text)[-1]
+    assert kind == "error"
+    assert data["status"] == 503
+    assert "unavailable" in data["detail"]
+
+
+def test_stream_unknown_session_is_404(make_client: Callable[[ChatModel], TestClient]) -> None:
+    client = make_client(ScriptedLLM([]))
+
+    response = client.post("/api/sessions/nope/messages/stream", json={"text": "Hi"})
+
+    assert response.status_code == 404

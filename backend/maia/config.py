@@ -16,10 +16,13 @@ class Settings(BaseSettings):
 
     llm_model: str = "openai/gpt-5.4-mini"
     llm_model_alt: str = "openai/gpt-5.4-nano"
-    # How long GPT-5 style models think before answering: minimal, low, medium or high.
-    # Lower is faster; empty means the provider's default.
+    # How long GPT-5 style models think before answering. gpt-5.4-mini accepts none, low,
+    # medium or high (not minimal). Lower is faster; empty means the provider's default.
     llm_reasoning_effort: str | None = "low"
     embedding_model: str = "openai/text-embedding-3-small"
+    # Import LiteLLM in the background at startup, so the first message is not slowed by it.
+    # The tests turn this off: they never call a real model.
+    preload_litellm: bool = True
 
     # Speech-to-text for push-to-talk.
     transcription_model: str = "openai/gpt-4o-mini-transcribe"

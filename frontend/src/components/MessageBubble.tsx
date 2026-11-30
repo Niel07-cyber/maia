@@ -44,7 +44,28 @@ const MARKDOWN = cn(
   '[&_blockquote]:border-l-2 [&_blockquote]:border-hivis [&_blockquote]:pl-3',
 )
 
-export function MessageBubble({ message }: { message: Message }) {
+/** Shown while MAIA works and has not started writing yet. */
+export function WorkingDots() {
+  return (
+    <span className="flex items-center gap-1" aria-label="MAIA is working" role="status">
+      {[0, 150, 300].map((delay) => (
+        <span
+          key={delay}
+          className="size-2 rounded-full bg-primary/60 motion-safe:animate-bounce"
+          style={{ animationDelay: `${delay}ms` }}
+        />
+      ))}
+    </span>
+  )
+}
+
+export function MessageBubble({
+  message,
+  working = false,
+}: {
+  message: Message
+  working?: boolean // the reply is still being written
+}) {
   if (message.role === 'notice') {
     return <p className="text-center text-xs font-medium text-muted-foreground">{message.text}</p>
   }
@@ -83,11 +104,19 @@ export function MessageBubble({ message }: { message: Message }) {
             ))}
           </ul>
         )}
-        <div
-          className={cn('rounded-2xl rounded-tl-sm border bg-card px-5 py-4 shadow-sm', MARKDOWN)}
-        >
-          <Markdown>{message.text}</Markdown>
-        </div>
+        {message.text ? (
+          <div
+            className={cn('rounded-2xl rounded-tl-sm border bg-card px-5 py-4 shadow-sm', MARKDOWN)}
+          >
+            <Markdown>{message.text}</Markdown>
+          </div>
+        ) : (
+          working && (
+            <div className="flex h-9 items-center">
+              <WorkingDots />
+            </div>
+          )
+        )}
       </div>
     </div>
   )
