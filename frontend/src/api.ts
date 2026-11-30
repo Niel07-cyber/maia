@@ -103,8 +103,15 @@ export async function createSession(): Promise<string> {
   return data.session_id
 }
 
+/** A tool the agent has started, with the arguments it chose (for example the search query). */
+export type ToolStart = {
+  name: string
+  arguments: Record<string, unknown>
+}
+
 /** Called while a turn runs, so the chat can show progress before the reply is complete. */
 export type TurnHandlers = {
+  onToolStart?: (call: ToolStart) => void // a tool is about to run
   onTool?: (event: ToolEvent) => void // a tool has finished
   onText?: (delta: string) => void // the next piece of the reply text
 }
@@ -162,6 +169,9 @@ function handleEvent(block: string, handlers: TurnHandlers): ChatReply | undefin
   }
   const payload: unknown = JSON.parse(data)
   switch (kind) {
+    case 'tool_start':
+      handlers.onToolStart?.(payload as ToolStart)
+      return undefined
     case 'tool':
       handlers.onTool?.(payload as ToolEvent)
       return undefined

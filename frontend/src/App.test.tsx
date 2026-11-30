@@ -102,7 +102,7 @@ describe('MAIA chat', () => {
     await userEvent.type(await screen.findByLabelText('Message'), 'Hi{Enter}')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The AI model is unavailable')
-    expect(screen.queryByRole('status', { name: 'MAIA is working' })).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('shows the server message when a request is refused before the turn starts', async () => {
@@ -136,13 +136,18 @@ describe('MAIA chat', () => {
     )
     render(<App />)
     await userEvent.type(await screen.findByLabelText('Message'), 'Stock?{Enter}')
+    expect(await screen.findByRole('status')).toHaveTextContent('Thinking…')
+
+    push(sse('tool_start', { name: 'check_stock', arguments: { part_number: 'BP-2207' } }))
+    expect(await screen.findByText('Checking stock of BP-2207…')).toBeInTheDocument()
 
     push(sse('tool', { name: 'check_stock', ok: true, confirmed: null }))
     expect(await screen.findByText('Checked stock')).toBeInTheDocument()
-    expect(screen.getByRole('status', { name: 'MAIA is working' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Thinking…')
 
     push(sse('text', { delta: '6 brake pads' }))
     expect(await screen.findByText('6 brake pads')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).toBeNull() // the reply itself shows progress now
 
     push(
       sse('reply', {

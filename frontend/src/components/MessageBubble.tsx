@@ -1,7 +1,8 @@
 import { Mic } from 'lucide-react'
 import Markdown from 'react-markdown'
 
-import type { ToolEvent } from '@/api'
+import type { ToolEvent, ToolStart } from '@/api'
+import { activityLabel } from '@/lib/activity'
 import { Avatar } from '@/components/Avatar'
 import { cn } from '@/lib/utils'
 
@@ -44,27 +45,23 @@ const MARKDOWN = cn(
   '[&_blockquote]:border-l-2 [&_blockquote]:border-hivis [&_blockquote]:pl-3',
 )
 
-/** Shown while MAIA works and has not started writing yet. */
-export function WorkingDots() {
+/** Shown while MAIA works and has not started writing yet: what it is doing right now. */
+export function Activity({ label }: { label: string }) {
   return (
-    <span className="flex items-center gap-1" aria-label="MAIA is working" role="status">
-      {[0, 150, 300].map((delay) => (
-        <span
-          key={delay}
-          className="size-2 rounded-full bg-primary/60 motion-safe:animate-bounce"
-          style={{ animationDelay: `${delay}ms` }}
-        />
-      ))}
-    </span>
+    <p role="status" className="shimmer-text text-sm font-medium">
+      {label}…
+    </p>
   )
 }
 
 export function MessageBubble({
   message,
   working = false,
+  activity = null,
 }: {
   message: Message
   working?: boolean // the reply is still being written
+  activity?: ToolStart | null // the tool running now; null while the model thinks
 }) {
   if (message.role === 'notice') {
     return <p className="text-center text-xs font-medium text-muted-foreground">{message.text}</p>
@@ -113,7 +110,7 @@ export function MessageBubble({
         ) : (
           working && (
             <div className="flex h-9 items-center">
-              <WorkingDots />
+              <Activity label={activityLabel(activity)} />
             </div>
           )
         )}

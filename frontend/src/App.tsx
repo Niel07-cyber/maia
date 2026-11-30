@@ -9,6 +9,7 @@ import {
   type ChatReply,
   transcribe,
   type PendingAction,
+  type ToolStart,
   type TurnHandlers,
 } from '@/api'
 import {
@@ -32,7 +33,7 @@ import {
 
 import { BenchmarkPage } from '@/benchmark/BenchmarkPage'
 import { Avatar } from '@/components/Avatar'
-import { MessageBubble, WorkingDots, type Message } from '@/components/MessageBubble'
+import { Activity, MessageBubble, type Message } from '@/components/MessageBubble'
 import { PendingCard } from '@/components/PendingCard'
 import { WorkspacePanel } from '@/components/WorkspacePanel'
 import { Button } from '@/components/ui/button'
@@ -91,6 +92,8 @@ export default function App() {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [streamingId, setStreamingId] = useState<number | null>(null) // reply being written
+  const [activity, setActivity] = useState<ToolStart | null>(null) // tool running in that reply
+  const [transcribing, setTranscribing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [workspace, setWorkspace] = useState<Workspace>(EMPTY_WORKSPACE)
   const [view, setView] = useState<View>(currentView)
@@ -136,9 +139,12 @@ export default function App() {
     const id = nextId++
     setMessages((current) => [...current, { id, role: 'assistant', text: '', events: [] }])
     setStreamingId(id)
+    setActivity(null)
     try {
       const reply = await request({
+        onToolStart: setActivity,
         onTool: (event) => {
+          setActivity(null) // back to thinking until the next tool or the reply
           update(id, (message) => ({ ...message, events: [...(message.events ?? []), event] }))
           setWorkspace((current) => applyEvents(current, [event]))
         },
@@ -160,6 +166,7 @@ export default function App() {
       throw caught
     } finally {
       setStreamingId(null)
+      setActivity(null)
     }
   }
 
@@ -202,7 +209,8 @@ export default function App() {
     }
     const audio = await recorder.stop()
     run(async () => {
-      const text = await transcribe(audio)
+      setTranscribing(true)
+      const text = await transcribe(audio).finally(() => setTranscribing(false))
       add({ role: 'user', text, voice: true })
       await turn((handlers) => sendMessage(sessionId, text, handlers))
     })
@@ -382,6 +390,7 @@ export default function App() {
                     key={message.id}
                     message={message}
                     working={message.id === streamingId}
+                    activity={message.id === streamingId ? activity : null}
                   />
                 ))}
                 {pending.length > 0 && (
@@ -390,7 +399,7 @@ export default function App() {
                 {busy && streamingId === null && (
                   <div className="flex items-center gap-3">
                     <Avatar />
-                    <WorkingDots />
+                    <Activity label={transcribing ? 'Writing down what you said' : 'Working'} />
                   </div>
                 )}
                 {error && (
