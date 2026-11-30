@@ -1,7 +1,10 @@
 # One address for the whole demo: Caddy gets a free HTTPS certificate from Let's Encrypt,
 # serves the React site, and forwards API calls to the backend container.
 {$MAIA_DOMAIN} {
-	encode zstd gzip
+	# Streamed chat replies (Server-Sent Events) are not compressed: compression would hold
+	# the events back until the turn ends.
+	@compress not path */stream
+	encode @compress zstd gzip
 
 	handle /api/* {
 		reverse_proxy backend:8000

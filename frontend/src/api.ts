@@ -103,12 +103,80 @@ export async function createSession(): Promise<string> {
   return data.session_id
 }
 
-export function sendMessage(sessionId: string, text: string): Promise<ChatReply> {
-  return post<ChatReply>(`/api/sessions/${sessionId}/messages`, { text })
+/** Called while a turn runs, so the chat can show progress before the reply is complete. */
+export type TurnHandlers = {
+  onTool?: (event: ToolEvent) => void // a tool has finished
+  onText?: (delta: string) => void // the next piece of the reply text
 }
 
-export function confirmPending(sessionId: string, approved: boolean): Promise<ChatReply> {
-  return post<ChatReply>(`/api/sessions/${sessionId}/confirmation`, { approved })
+export function sendMessage(
+  sessionId: string,
+  text: string,
+  handlers: TurnHandlers = {},
+): Promise<ChatReply> {
+  return streamTurn(`/api/sessions/${sessionId}/messages/stream`, { text }, handlers)
+}
+
+export function confirmPending(
+  sessionId: string,
+  approved: boolean,
+  handlers: TurnHandlers = {},
+): Promise<ChatReply> {
+  return streamTurn(`/api/sessions/${sessionId}/confirmation/stream`, { approved }, handlers)
+}
+
+/**
+ * Run one turn and read its Server-Sent Events: "tool" and "text" while the agent works,
+ * then "reply" (the full reply, which is returned) or "error" (which is thrown).
+ */
+async function streamTurn(path: string, body: unknown, handlers: TurnHandlers): Promise<ChatReply> {
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok || !response.body) return parse<ChatReply>(response) // throws ApiError
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += value
+    let end: number
+    while ((end = buffer.indexOf('\n\n')) !== -1) {
+      const reply = handleEvent(buffer.slice(0, end), handlers)
+      buffer = buffer.slice(end + 2)
+      if (reply) return reply
+    }
+  }
+  throw new ApiError(502, 'The connection to the MAIA server was interrupted.')
+}
+
+function handleEvent(block: string, handlers: TurnHandlers): ChatReply | undefined {
+  let kind = 'message'
+  let data = ''
+  for (const line of block.split('\n')) {
+    if (line.startsWith('event: ')) kind = line.slice(7)
+    else if (line.startsWith('data: ')) data += line.slice(6)
+  }
+  const payload: unknown = JSON.parse(data)
+  switch (kind) {
+    case 'tool':
+      handlers.onTool?.(payload as ToolEvent)
+      return undefined
+    case 'text':
+      handlers.onText?.((payload as { delta: string }).delta)
+      return undefined
+    case 'reply':
+      return payload as ChatReply
+    case 'error': {
+      const { status, detail } = payload as { status: number; detail: string }
+      throw new ApiError(status, detail)
+    }
+    default:
+      return undefined
+  }
 }
 
 export async function resetDemo(): Promise<void> {

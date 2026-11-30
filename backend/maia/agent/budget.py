@@ -5,7 +5,7 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
-from maia.agent.llm import ChatModel, LLMResponse, ModelUnavailableError
+from maia.agent.llm import ChatModel, LLMResponse, ModelUnavailableError, TextCallback
 
 
 class BudgetExceededError(ModelUnavailableError):
@@ -34,14 +34,19 @@ class BudgetedModel:
             self._roll_over()
             return self._spent
 
-    def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
+    def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        on_text: TextCallback | None = None,
+    ) -> LLMResponse:
         with self._lock:
             self._roll_over()
             if self._spent >= self.daily_budget_usd:
                 raise BudgetExceededError(
                     "The demo has used its budget for today. Please come back tomorrow."
                 )
-        response = self.inner.complete(messages, tools)
+        response = self.inner.complete(messages, tools, on_text)
         if response.usage and response.usage.cost_usd:
             with self._lock:
                 self._spent += response.usage.cost_usd

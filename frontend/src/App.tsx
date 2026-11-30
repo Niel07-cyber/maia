@@ -9,6 +9,7 @@ import {
   type ChatReply,
   transcribe,
   type PendingAction,
+  type TurnHandlers,
 } from '@/api'
 import {
   ArrowUp,
@@ -31,7 +32,7 @@ import {
 
 import { BenchmarkPage } from '@/benchmark/BenchmarkPage'
 import { Avatar } from '@/components/Avatar'
-import { MessageBubble, type Message } from '@/components/MessageBubble'
+import { MessageBubble, WorkingDots, type Message } from '@/components/MessageBubble'
 import { PendingCard } from '@/components/PendingCard'
 import { WorkspacePanel } from '@/components/WorkspacePanel'
 import { Button } from '@/components/ui/button'
@@ -89,6 +90,7 @@ export default function App() {
   const [pending, setPending] = useState<PendingAction[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [streamingId, setStreamingId] = useState<number | null>(null) // reply being written
   const [error, setError] = useState<string | null>(null)
   const [workspace, setWorkspace] = useState<Workspace>(EMPTY_WORKSPACE)
   const [view, setView] = useState<View>(currentView)
@@ -123,14 +125,42 @@ export default function App() {
     setMessages((current) => [...current, { ...message, id: nextId++ }])
   }
 
-  function showReply(reply: ChatReply) {
-    add({ role: 'assistant', text: reply.text, events: reply.events })
-    if (readAloud) {
-      const confirm = reply.pending.map((action) => `Please confirm: ${action.description}.`)
-      speak([reply.text, ...confirm].join('\n'))
+  function update(id: number, change: (message: Message) => Message) {
+    setMessages((current) =>
+      current.map((message) => (message.id === id ? change(message) : message)),
+    )
+  }
+
+  /** Run one agent turn, showing each tool and the reply text as they arrive. */
+  async function turn(request: (handlers: TurnHandlers) => Promise<ChatReply>) {
+    const id = nextId++
+    setMessages((current) => [...current, { id, role: 'assistant', text: '', events: [] }])
+    setStreamingId(id)
+    try {
+      const reply = await request({
+        onTool: (event) => {
+          update(id, (message) => ({ ...message, events: [...(message.events ?? []), event] }))
+          setWorkspace((current) => applyEvents(current, [event]))
+        },
+        onText: (delta) => update(id, (message) => ({ ...message, text: message.text + delta })),
+      })
+      // The full reply replaces the streamed pieces (which may include text the model wrote
+      // before calling a tool).
+      update(id, (message) => ({ ...message, text: reply.text, events: reply.events }))
+      if (readAloud) {
+        const confirm = reply.pending.map((action) => `Please confirm: ${action.description}.`)
+        speak([reply.text, ...confirm].join('\n'))
+      }
+      setPending(reply.pending)
+    } catch (caught) {
+      // Keep whatever already arrived; drop the reply if nothing did.
+      setMessages((current) =>
+        current.filter((m) => m.id !== id || m.text !== '' || (m.events ?? []).length > 0),
+      )
+      throw caught
+    } finally {
+      setStreamingId(null)
     }
-    setPending(reply.pending)
-    setWorkspace((current) => applyEvents(current, reply.events))
   }
 
   async function run(action: () => Promise<void>) {
@@ -156,7 +186,7 @@ export default function App() {
     if (!trimmed || !sessionId || busy) return
     add({ role: 'user', text: trimmed })
     setInput('')
-    run(async () => showReply(await sendMessage(sessionId, trimmed)))
+    run(() => turn((handlers) => sendMessage(sessionId, trimmed, handlers)))
   }
 
   async function toggleRecording() {
@@ -174,14 +204,14 @@ export default function App() {
     run(async () => {
       const text = await transcribe(audio)
       add({ role: 'user', text, voice: true })
-      showReply(await sendMessage(sessionId, text))
+      await turn((handlers) => sendMessage(sessionId, text, handlers))
     })
   }
 
   function answer(approved: boolean) {
     if (!sessionId) return
     add({ role: 'notice', text: approved ? 'You confirmed.' : 'You cancelled.' })
-    run(async () => showReply(await confirmPending(sessionId, approved)))
+    run(() => turn((handlers) => confirmPending(sessionId, approved, handlers)))
   }
 
   function reset() {
@@ -348,23 +378,19 @@ export default function App() {
                   </div>
                 )}
                 {messages.map((message) => (
-                  <MessageBubble key={message.id} message={message} />
+                  <MessageBubble
+                    key={message.id}
+                    message={message}
+                    working={message.id === streamingId}
+                  />
                 ))}
                 {pending.length > 0 && (
                   <PendingCard actions={pending} busy={busy} onAnswer={answer} />
                 )}
-                {busy && (
+                {busy && streamingId === null && (
                   <div className="flex items-center gap-3">
                     <Avatar />
-                    <span className="flex items-center gap-1" aria-label="MAIA is working">
-                      {[0, 150, 300].map((delay) => (
-                        <span
-                          key={delay}
-                          className="size-2 rounded-full bg-primary/60 motion-safe:animate-bounce"
-                          style={{ animationDelay: `${delay}ms` }}
-                        />
-                      ))}
-                    </span>
+                    <WorkingDots />
                   </div>
                 )}
                 {error && (

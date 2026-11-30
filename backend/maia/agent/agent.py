@@ -3,6 +3,7 @@ until it answers. Tools that change records wait for the technician's confirmati
 
 import json
 import logging
+import time
 import uuid
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -12,7 +13,7 @@ from typing import Any
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from maia.agent.llm import ChatModel, ToolCall
+from maia.agent.llm import ChatModel, TextCallback, ToolCall
 from maia.agent.prompts import SYSTEM_PROMPT
 from maia.agent.registry import TOOLS, ToolContext, to_json
 from maia.manual.embeddings import Embedder
@@ -54,6 +55,15 @@ class PendingAction:
 
 
 @dataclass(frozen=True)
+class Progress:
+    """Optional callbacks to follow a turn while it runs, so the UI can show each tool as
+    it finishes and the reply as it is written, instead of waiting for the whole turn."""
+
+    on_event: Callable[[ToolEvent], None] | None = None
+    on_text: TextCallback | None = None
+
+
+@dataclass(frozen=True)
 class AgentReply:
     text: str
     events: list[ToolEvent] = field(default_factory=list)
@@ -67,16 +77,20 @@ class MaintenanceAgent:
         self.transaction = transaction
         self.tool_schemas = [tool.schema() for tool in TOOLS.values()]
 
-    def send(self, conversation: Conversation, text: str) -> AgentReply:
+    def send(
+        self, conversation: Conversation, text: str, progress: Progress | None = None
+    ) -> AgentReply:
         """Handle a message from the technician."""
         events: list[ToolEvent] = []
         if conversation.pending:
             # The technician replied instead of confirming: treat the actions as declined.
             events += self._decline_pending(conversation, "The technician replied instead.")
         conversation.messages.append({"role": "user", "content": text})
-        return self._run(conversation, events)
+        return self._run(conversation, events, progress or Progress())
 
-    def resolve(self, conversation: Conversation, approved: bool) -> AgentReply:
+    def resolve(
+        self, conversation: Conversation, approved: bool, progress: Progress | None = None
+    ) -> AgentReply:
         """Run or cancel the actions waiting for confirmation, then let the agent continue."""
         if not conversation.pending:
             return AgentReply(text="There is nothing waiting for confirmation.")
@@ -87,15 +101,35 @@ class MaintenanceAgent:
             conversation.pending = []
         else:
             events = self._decline_pending(conversation, "The technician declined.")
-        return self._run(conversation, events)
+        return self._run(conversation, events, progress or Progress())
 
     # ---------- internals ----------
 
-    def _run(self, conversation: Conversation, events: list[ToolEvent]) -> AgentReply:
+    def _run(
+        self, conversation: Conversation, events: list[ToolEvent], progress: Progress
+    ) -> AgentReply:
+        started = time.perf_counter()
+        tools_before = len(events)
+        if progress.on_event:
+            for event in events:  # actions confirmed or declined before the model runs
+                progress.on_event(event)
+        try:
+            return self._loop(conversation, events, progress)
+        finally:
+            logger.info(
+                "turn took %.2fs, %d tool calls",
+                time.perf_counter() - started,
+                len(events) - tools_before,
+            )
+
+    def _loop(
+        self, conversation: Conversation, events: list[ToolEvent], progress: Progress
+    ) -> AgentReply:
         for _ in range(MAX_STEPS):
             response = self.llm.complete(
                 [{"role": "system", "content": SYSTEM_PROMPT}, *conversation.messages],
                 self.tool_schemas,
+                progress.on_text,
             )
             conversation.messages.append(
                 response.raw_message or {"role": "assistant", "content": response.content}
@@ -108,7 +142,10 @@ class MaintenanceAgent:
                 if needs_confirmation(call):
                     to_confirm.append(call)
                 else:
-                    events.append(self._execute(conversation, call))
+                    event = self._execute(conversation, call)
+                    events.append(event)
+                    if progress.on_event:
+                        progress.on_event(event)
 
             if to_confirm:
                 conversation.pending = to_confirm
@@ -153,6 +190,7 @@ def run_tool(
     (or the reason it failed), ready to give back to the LLM."""
     tool = TOOLS.get(call.name)
     ok = False
+    started = time.perf_counter()
     try:
         if tool is None:
             raise ToolError(f"There is no tool called '{call.name}'.")
@@ -165,7 +203,7 @@ def run_tool(
     except ToolError as exc:
         result = {"error": str(exc)}
 
-    logger.info("tool %s ok=%s", call.name, ok)
+    logger.info("tool %s ok=%s took %.2fs", call.name, ok, time.perf_counter() - started)
     return ToolEvent(call.name, call.arguments, ok, result, confirmed)
 
 

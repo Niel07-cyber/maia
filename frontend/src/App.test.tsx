@@ -4,14 +4,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App'
 
-type Route = (body: unknown) => { status?: number; json: unknown }
+type Route = (body: unknown) => { status?: number; json?: unknown; sse?: string }
 
 let routes: Record<string, Route>
 let requests: { path: string; body: unknown }[]
 
-function reply(text: string, extra: object = {}) {
-  return { json: { text, events: [], pending: [], ...extra } }
+function sse(kind: string, data: unknown) {
+  return `event: ${kind}\ndata: ${JSON.stringify(data)}\n\n`
 }
+
+/** A streamed turn, as the server sends it: each tool, the text in pieces, then the reply. */
+function reply(text: string, extra: { events?: object[]; pending?: object[] } = {}) {
+  const full = { text, events: [], pending: [], ...extra }
+  const tools = full.events.map((event) => sse('tool', event)).join('')
+  const pieces = text
+    .split(' ')
+    .map((word, i) => sse('text', { delta: i === 0 ? word : ` ${word}` }))
+    .join('')
+  return { sse: tools + pieces + sse('reply', full) }
+}
+
+const MESSAGES = '/api/sessions/s1/messages/stream'
+const CONFIRMATION = '/api/sessions/s1/confirmation/stream'
 
 beforeEach(() => {
   requests = []
@@ -23,7 +37,10 @@ beforeEach(() => {
       const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body
       requests.push({ path, body })
       const route = routes[path]
-      const { status = 200, json } = route ? route(body) : { status: 404, json: {} }
+      const { status = 200, json, sse: events } = route ? route(body) : { status: 404, json: {} }
+      if (events !== undefined) {
+        return new Response(events, { status, headers: { 'Content-Type': 'text/event-stream' } })
+      }
       return new Response(JSON.stringify(json), { status })
     }),
   )
@@ -37,7 +54,7 @@ afterEach(() => {
 
 describe('MAIA chat', () => {
   it('sends a message and shows the reply with the tools used', async () => {
-    routes['/api/sessions/s1/messages'] = () =>
+    routes[MESSAGES] = () =>
       reply('6 brake pads available (BP-2207).', {
         events: [{ name: 'check_stock', ok: true, confirmed: null }],
       })
@@ -48,17 +65,17 @@ describe('MAIA chat', () => {
     expect(await screen.findByText('6 brake pads available (BP-2207).')).toBeInTheDocument()
     expect(screen.getByText('Checked stock')).toBeInTheDocument()
     expect(requests.at(-1)).toEqual({
-      path: '/api/sessions/s1/messages',
+      path: MESSAGES,
       body: { text: 'How many brake pads?' },
     })
   })
 
   it('asks for confirmation and sends the answer', async () => {
-    routes['/api/sessions/s1/messages'] = () =>
+    routes[MESSAGES] = () =>
       reply('Please confirm.', {
         pending: [{ tool: 'create_work_order', description: 'Open a high priority work order' }],
       })
-    routes['/api/sessions/s1/confirmation'] = () =>
+    routes[CONFIRMATION] = () =>
       reply('Work order opened.', {
         events: [{ name: 'create_work_order', ok: true, confirmed: true }],
       })
@@ -74,19 +91,73 @@ describe('MAIA chat', () => {
   })
 
   it('shows the server message when the model is unavailable', async () => {
-    routes['/api/sessions/s1/messages'] = () => ({
-      status: 503,
-      json: { detail: 'The AI model is unavailable right now. Please try again in a moment.' },
+    routes[MESSAGES] = () => ({
+      sse: sse('error', {
+        status: 503,
+        detail: 'The AI model is unavailable right now. Please try again in a moment.',
+      }),
     })
     render(<App />)
 
     await userEvent.type(await screen.findByLabelText('Message'), 'Hi{Enter}')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The AI model is unavailable')
+    expect(screen.queryByRole('status', { name: 'MAIA is working' })).toBeNull()
+  })
+
+  it('shows the server message when a request is refused before the turn starts', async () => {
+    routes[MESSAGES] = () => ({ status: 429, json: { detail: 'Too many requests.' } })
+    render(<App />)
+
+    await userEvent.type(await screen.findByLabelText('Message'), 'Hi{Enter}')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests.')
+  })
+
+  it('shows tools and text as they arrive, before the turn is over', async () => {
+    let finish = () => {}
+    const encoder = new TextEncoder()
+    let push: (chunk: string) => void = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const path = new URL(url).pathname
+        if (path === '/api/sessions') {
+          return new Response(JSON.stringify({ session_id: 's1' }), { status: 201 })
+        }
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            push = (chunk) => controller.enqueue(encoder.encode(chunk))
+            finish = () => controller.close()
+          },
+        })
+        return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } })
+      }),
+    )
+    render(<App />)
+    await userEvent.type(await screen.findByLabelText('Message'), 'Stock?{Enter}')
+
+    push(sse('tool', { name: 'check_stock', ok: true, confirmed: null }))
+    expect(await screen.findByText('Checked stock')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'MAIA is working' })).toBeInTheDocument()
+
+    push(sse('text', { delta: '6 brake pads' }))
+    expect(await screen.findByText('6 brake pads')).toBeInTheDocument()
+
+    push(
+      sse('reply', {
+        text: '6 brake pads available.',
+        events: [{ name: 'check_stock', ok: true, confirmed: null }],
+        pending: [],
+      }),
+    )
+    finish()
+    expect(await screen.findByText('6 brake pads available.')).toBeInTheDocument()
+    expect(screen.getAllByText('Checked stock')).toHaveLength(1)
   })
 
   it('shows readings and work orders in the side panel', async () => {
-    routes['/api/sessions/s1/messages'] = () =>
+    routes[MESSAGES] = () =>
       reply('4 mm is below the minimum.', {
         events: [
           {
@@ -135,7 +206,7 @@ describe('MAIA chat', () => {
     vi.stubGlobal('MediaRecorder', FakeRecorder)
     vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: async () => ({}) } })
     routes['/api/transcribe'] = () => ({ json: { text: 'Left pad is 4 mm.' } })
-    routes['/api/sessions/s1/messages'] = () => reply('4 mm is below the minimum.')
+    routes[MESSAGES] = () => reply('4 mm is below the minimum.')
     render(<App />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Speak instead of typing' }))
@@ -145,7 +216,7 @@ describe('MAIA chat', () => {
     expect(screen.getByText('Left pad is 4 mm.')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Spoken' })).toBeInTheDocument()
     expect(requests.at(-1)).toEqual({
-      path: '/api/sessions/s1/messages',
+      path: MESSAGES,
       body: { text: 'Left pad is 4 mm.' },
     })
   })
@@ -173,7 +244,7 @@ describe('MAIA chat', () => {
         }
       },
     )
-    routes['/api/sessions/s1/messages'] = () => reply('Start with **lockout/tagout**.')
+    routes[MESSAGES] = () => reply('Start with **lockout/tagout**.')
     render(<App />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Read replies aloud' }))
@@ -184,7 +255,7 @@ describe('MAIA chat', () => {
   })
 
   it('opens the job overview as a side sheet on small screens', async () => {
-    routes['/api/sessions/s1/messages'] = () =>
+    routes[MESSAGES] = () =>
       reply('Step 1 logged.', {
         events: [
           {

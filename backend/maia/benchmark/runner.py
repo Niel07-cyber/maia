@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from maia.agent.agent import AgentReply, Conversation, ToolEvent
-from maia.agent.llm import ChatModel, LLMResponse, ModelUnavailableError
+from maia.agent.llm import ChatModel, LLMResponse, ModelUnavailableError, TextCallback
 from maia.benchmark.scenario import Scenario
 
 MAX_TURNS = 12  # technician turns per scenario, so an agent that keeps asking cannot loop
@@ -30,8 +30,13 @@ class MeteredModel:
         self.cost_usd = 0.0
         self.cost_known = True
 
-    def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> LLMResponse:
-        response = self.inner.complete(messages, tools)
+    def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        on_text: TextCallback | None = None,
+    ) -> LLMResponse:
+        response = self.inner.complete(messages, tools, on_text)
         self.calls += 1
         if response.usage is None:
             self.cost_known = False
