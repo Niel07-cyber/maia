@@ -161,6 +161,24 @@ describe('MAIA chat', () => {
     expect(screen.getAllByText('Checked stock')).toHaveLength(1)
   })
 
+  it('groups repeated tools into one line', async () => {
+    const logged = { name: 'log_step', ok: true, confirmed: null }
+    routes[MESSAGES] = () =>
+      reply('Steps 1 to 3 logged.', {
+        events: [logged, logged, logged, { name: 'check_stock', ok: true, confirmed: null }],
+      })
+    render(<App />)
+
+    await userEvent.type(await screen.findByLabelText('Message'), 'Done{Enter}')
+
+    const tools = await screen.findByRole('list', { name: 'Tools used' })
+    expect(
+      within(tools)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Logged 3 steps', 'Checked stock'])
+  })
+
   it('shows readings and work orders in the side panel', async () => {
     routes[MESSAGES] = () =>
       reply('4 mm is below the minimum.', {

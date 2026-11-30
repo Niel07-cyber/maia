@@ -35,7 +35,7 @@ from maia.agent.registry import TOOLS
 from maia.manual.embeddings import Embedder
 
 GIVE_UP = "I could not finish this request. Please rephrase or break it into steps."
-CONFIRM = "Please confirm the following action(s)."
+CONFIRM = "Please check this before I go ahead."
 
 
 class State(TypedDict, total=False):

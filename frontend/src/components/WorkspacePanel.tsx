@@ -42,9 +42,9 @@ function Section({
 }) {
   return (
     <section className="space-y-3">
-      <h2 className="flex items-baseline gap-2 text-sm font-semibold text-ink">
+      <h2 className="flex items-baseline justify-between kicker">
         {title}
-        {count ? <span className="text-xs font-medium text-muted-foreground">{count}</span> : null}
+        {count ? <span className="tabular-nums">{count}</span> : null}
       </h2>
       {children}
     </section>
@@ -53,7 +53,7 @@ function Section({
 
 function Empty({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
+    <p className="rounded-md border border-dashed px-4 py-3 text-sm text-muted-foreground">
       {children}
     </p>
   )
@@ -73,14 +73,14 @@ function StepRow({ step, showProcedure }: { step: StepLogged; showProcedure: boo
       <span className="text-sm leading-tight">
         <span className="block font-medium">Step {step.step}</span>
         {showProcedure && (
-          <span className="text-xs text-muted-foreground">{step.procedure_code}</span>
+          <span className="tabular-nums text-xs text-muted-foreground">{step.procedure_code}</span>
         )}
       </span>
       {step.reading === null ? (
         <span className="text-xs font-medium text-signal-green">Done</span>
       ) : (
         <span className="text-right leading-tight">
-          <span className="block font-display text-sm font-semibold tabular-nums">
+          <span className="block font-display text-[15px] font-semibold tabular-nums">
             {step.reading} {step.unit}
           </span>
           {band && <span className={cn('text-xs font-medium', band.text)}>{band.label}</span>}
@@ -106,7 +106,7 @@ export function WorkspacePanel({
       className={cn('space-y-7 overflow-y-auto bg-card p-6', className)}
     >
       {withdraw && (
-        <div role="status" className="flex gap-3 rounded-xl bg-signal-red p-4 text-sm text-white">
+        <div role="status" className="flex gap-3 rounded-md bg-signal-red p-4 text-sm text-white">
           <OctagonAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
           <span>
             <strong className="block font-display text-sm">Withdraw from service</strong>A reading
@@ -117,9 +117,9 @@ export function WorkspacePanel({
 
       <Section title="Asset">
         {asset ? (
-          <div className="rounded-xl bg-chrome p-4 text-chrome-foreground">
-            <p className="font-display text-base font-semibold">{asset.name}</p>
-            <p className="mt-0.5 text-sm text-chrome-foreground/70">
+          <div className="rounded-md border bg-background p-4">
+            <p className="font-display text-base font-semibold text-ink">{asset.name}</p>
+            <p className="mt-0.5 tabular-nums text-xs text-muted-foreground">
               {asset.asset_id} on {asset.vehicle_id}
             </p>
             <p className="mt-3 flex items-center gap-2 text-sm font-medium">
@@ -161,15 +161,15 @@ export function WorkspacePanel({
               <li
                 key={order.work_order_id}
                 className={cn(
-                  'rounded-xl border border-l-4 bg-card p-4 text-sm shadow-sm',
+                  'rounded-md border border-l-4 bg-background p-4 text-sm',
                   PRIORITIES[order.priority].edge,
                 )}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-display font-semibold">WO-{order.work_order_id}</span>
+                  <span className="tabular-nums font-medium">WO-{order.work_order_id}</span>
                   <span
                     className={cn(
-                      'rounded-full px-2 py-0.5 text-xs font-semibold',
+                      'rounded-sm px-1.5 py-0.5 text-xs font-medium',
                       PRIORITIES[order.priority].pill,
                     )}
                   >
@@ -182,7 +182,7 @@ export function WorkspacePanel({
                     {order.parts.map((part) => (
                       <li
                         key={part.part_number}
-                        className="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground"
+                        className="rounded-sm bg-secondary px-1.5 py-0.5 tabular-nums text-xs text-secondary-foreground"
                       >
                         {part.quantity} × {part.part_number}
                       </li>

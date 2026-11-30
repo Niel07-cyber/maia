@@ -12,29 +12,14 @@ import {
   type ToolStart,
   type TurnHandlers,
 } from '@/api'
-import {
-  ArrowUp,
-  BatteryMedium,
-  CircleDot,
-  DoorOpen,
-  HardHat,
-  Mic,
-  Moon,
-  PanelLeft,
-  RotateCcw,
-  Square,
-  Sun,
-  Volume2,
-  VolumeX,
-  Wrench,
-  X,
-  Zap,
-} from 'lucide-react'
+import { Mic, Moon, PanelLeft, RotateCcw, Square, Sun, Volume2, VolumeX, X } from 'lucide-react'
 
 import { BenchmarkPage } from '@/benchmark/BenchmarkPage'
 import { Avatar } from '@/components/Avatar'
+import { SendArrow } from '@/components/Chevron'
 import { Activity, MessageBubble, type Message } from '@/components/MessageBubble'
 import { PendingCard } from '@/components/PendingCard'
+import { Welcome } from '@/components/Welcome'
 import { WorkspacePanel } from '@/components/WorkspacePanel'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -42,39 +27,6 @@ import { cn } from '@/lib/utils'
 import { canRecord, canSpeak, speak, stopSpeaking, useReadAloud, useRecorder } from '@/lib/speech'
 import { useTheme } from '@/lib/theme'
 import { applyEvents, EMPTY_WORKSPACE, type Workspace } from '@/lib/workspace'
-
-const SUGGESTIONS = [
-  {
-    icon: Wrench,
-    title: 'Brake pad inspection',
-    text: "I'm starting the brake pad inspection on bogie B2 of RV200-014.",
-  },
-  {
-    icon: Zap,
-    title: 'Pantograph carbon strip',
-    text: 'I need to check the pantograph carbon strip on RV200-027.',
-  },
-  {
-    icon: CircleDot,
-    title: 'Wheel flange check',
-    text: 'Wheel flange inspection on wheelset 3 of RV200-027, please.',
-  },
-  {
-    icon: BatteryMedium,
-    title: 'Battery box check',
-    text: 'Time for the monthly battery box check on RV200-014.',
-  },
-  {
-    icon: DoorOpen,
-    title: 'Door function test',
-    text: "I'm testing passenger door 1 on RV200-027.",
-  },
-  {
-    icon: HardHat,
-    title: 'Safety before you start',
-    text: 'What do I need to wear before working under the train?',
-  },
-]
 
 let nextId = 1
 
@@ -253,7 +205,7 @@ export default function App() {
 
   return (
     <div className="flex h-dvh flex-col bg-background text-foreground">
-      <header className="flex items-center justify-between gap-2 border-b bg-chrome px-3 py-3 text-chrome-foreground sm:px-6">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-3 sm:px-6">
         <div className="flex items-center gap-2 sm:gap-3">
           {view === 'assistant' && (
             <Button
@@ -262,28 +214,29 @@ export default function App() {
               onClick={() => setJobOpen(true)}
               aria-label="Open job overview"
               aria-expanded={jobOpen}
-              className="relative -ml-1 text-chrome-foreground hover:bg-white/10 hover:text-chrome-foreground lg:hidden"
+              className="relative -ml-1 lg:hidden"
             >
               <PanelLeft aria-hidden />
               {jobItems > 0 && (
-                <span className="absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full bg-hivis text-[10px] font-bold text-hivis-foreground">
+                <span className="absolute top-0.5 right-0.5 flex size-4 items-center justify-center rounded-full bg-hivis tabular-nums text-[10px] font-medium text-hivis-foreground">
                   {jobItems}
                 </span>
               )}
             </Button>
           )}
-          <Avatar className="hidden size-9 min-[420px]:flex" />
-          <div>
-            <h1 className="hidden font-display text-lg leading-none font-semibold tracking-tight min-[420px]:block">
-              MAIA
-            </h1>
-            <p className="mt-1 hidden text-xs text-chrome-foreground/70 sm:block">
-              Maintenance assistant for the RV-200 demo depot
-            </p>
-          </div>
+          <Avatar className="size-7" />
+          <h1 className="hidden font-display text-lg leading-none font-semibold tracking-[-0.03em] text-ink min-[420px]:block">
+            MAIA
+          </h1>
+          <span className="hidden border-l pl-3 text-sm text-muted-foreground md:block">
+            RV-200 maintenance assistant
+          </span>
         </div>
-        <div className="flex items-center gap-1 sm:gap-3">
-          <nav aria-label="Pages" className="flex rounded-lg bg-white/10 p-1 text-sm">
+        <div className="flex items-center gap-1 sm:gap-2">
+          <nav
+            aria-label="Pages"
+            className="mr-1 flex h-14 items-stretch gap-3 text-sm sm:mr-3 sm:gap-4"
+          >
             {(
               [
                 ['assistant', 'Assistant', '#'],
@@ -295,10 +248,10 @@ export default function App() {
                 href={href}
                 aria-current={view === id ? 'page' : undefined}
                 className={cn(
-                  'rounded-md px-2.5 py-1 font-medium sm:px-3 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-hivis',
+                  'flex items-center border-b-2 pt-0.5 font-display font-medium tracking-[-0.005em] transition-colors outline-none focus-visible:text-ink',
                   view === id
-                    ? 'bg-hivis text-hivis-foreground'
-                    : 'text-chrome-foreground/80 hover:text-chrome-foreground',
+                    ? 'border-hivis text-ink'
+                    : 'border-transparent text-muted-foreground hover:text-ink',
                 )}
               >
                 {label}
@@ -313,7 +266,6 @@ export default function App() {
               aria-pressed={readAloud}
               aria-label="Read replies aloud"
               title={readAloud ? 'Reading replies aloud' : 'Read replies aloud'}
-              className="text-chrome-foreground hover:bg-white/10 hover:text-chrome-foreground"
             >
               {readAloud ? <Volume2 aria-hidden /> : <VolumeX aria-hidden />}
             </Button>
@@ -324,21 +276,20 @@ export default function App() {
             onClick={toggleTheme}
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to night shift mode'}
             title={theme === 'dark' ? 'Light mode' : 'Night shift mode'}
-            className="text-chrome-foreground hover:bg-white/10 hover:text-chrome-foreground"
           >
             {theme === 'dark' ? <Sun aria-hidden /> : <Moon aria-hidden />}
           </Button>
           {view === 'assistant' && (
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={reset}
               disabled={busy}
               aria-label="Reset demo"
-              className="border-white/25 bg-white/5 text-chrome-foreground hover:bg-white/15 hover:text-chrome-foreground dark:bg-white/5"
+              title="Reset the demo data"
             >
               <RotateCcw aria-hidden />
-              <span className="hidden sm:inline">Reset demo</span>
+              <span className="hidden sm:inline">Reset</span>
             </Button>
           )}
         </div>
@@ -353,38 +304,7 @@ export default function App() {
           <section className="flex min-h-0 flex-col">
             <main className="flex-1 overflow-y-auto" aria-live="polite">
               <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8 sm:px-6">
-                {messages.length === 0 && (
-                  <div className="pt-4 sm:pt-10">
-                    <h2 className="max-w-xl font-display text-2xl leading-tight font-semibold tracking-tight text-primary sm:text-4xl">
-                      What are you working on today?
-                    </h2>
-                    <p className="mt-3 max-w-lg text-[15px] text-muted-foreground">
-                      MAIA walks you through RV-200 procedures one step at a time, straight from the
-                      manual, and asks before it changes anything. The demo depot has two railcars,
-                      RV200-014 and RV200-027, each with bogies, wheelsets, a pantograph, a battery
-                      box and doors.
-                    </p>
-                    <div className="mt-6 grid gap-2 sm:mt-8 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
-                      {SUGGESTIONS.map(({ icon: Icon, title, text }) => (
-                        <button
-                          key={title}
-                          type="button"
-                          disabled={!sessionId || busy}
-                          onClick={() => send(text)}
-                          className="flex items-start gap-3 rounded-2xl border bg-card p-3 text-left shadow-sm sm:flex-col sm:p-4 transition-colors outline-none hover:border-primary/40 focus-visible:ring-[3px] focus-visible:ring-ring/60 disabled:opacity-50"
-                        >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-primary">
-                            <Icon className="size-5" aria-hidden />
-                          </span>
-                          <span>
-                            <span className="block text-sm font-semibold text-ink">{title}</span>
-                            <span className="mt-1 block text-sm text-muted-foreground">{text}</span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {messages.length === 0 && <Welcome disabled={!sessionId || busy} onPick={send} />}
                 {messages.map((message) => (
                   <MessageBubble
                     key={message.id}
@@ -405,7 +325,7 @@ export default function App() {
                 {error && (
                   <p
                     role="alert"
-                    className="rounded-xl border border-destructive/30 bg-card px-4 py-3 text-sm text-destructive"
+                    className="rounded-md border border-destructive/30 bg-card px-4 py-3 text-sm text-destructive"
                   >
                     {error}
                   </p>
@@ -415,7 +335,7 @@ export default function App() {
             </main>
 
             <form onSubmit={onSubmit} className="mx-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
-              <div className="flex items-end gap-2 rounded-2xl border bg-card p-2 shadow-md focus-within:border-hivis focus-within:ring-[3px] focus-within:ring-hivis/30">
+              <div className="flex items-end gap-2 rounded-lg border bg-card p-1.5 shadow-xs transition-colors focus-within:border-muted-foreground/60">
                 <label htmlFor="message" className="sr-only">
                   Message
                 </label>
@@ -447,7 +367,7 @@ export default function App() {
                     aria-label={recorder.recording ? 'Stop and send' : 'Speak instead of typing'}
                     title={recorder.recording ? 'Stop and send' : 'Speak'}
                     className={cn(
-                      'size-10 shrink-0 rounded-xl',
+                      'sweep size-10 shrink-0 rounded-full',
                       recorder.recording &&
                         'border-signal-red bg-signal-red text-white hover:bg-signal-red/90 hover:text-white motion-safe:animate-pulse',
                     )}
@@ -463,10 +383,10 @@ export default function App() {
                   type="submit"
                   size="icon"
                   aria-label="Send"
-                  className="size-10 shrink-0 rounded-xl"
+                  className="sweep size-10 shrink-0 rounded-full"
                   disabled={!input.trim() || !sessionId || busy}
                 >
-                  <ArrowUp aria-hidden />
+                  <SendArrow className="size-[18px]" />
                 </Button>
               </div>
               <p className="mt-2 text-center text-xs text-muted-foreground">

@@ -153,7 +153,7 @@ class MaintenanceAgent:
             if to_confirm:
                 conversation.pending = to_confirm
                 return AgentReply(
-                    text=response.content or "Please confirm the following action(s).",
+                    text=response.content or "Please check this before I go ahead.",
                     events=events,
                     pending=[describe_call(call) for call in to_confirm],
                 )
