@@ -59,7 +59,8 @@ class Progress:
     """Optional callbacks to follow a turn while it runs, so the UI can show each tool as
     it finishes and the reply as it is written, instead of waiting for the whole turn."""
 
-    on_event: Callable[[ToolEvent], None] | None = None
+    on_tool_start: Callable[[ToolCall], None] | None = None  # a tool is about to run
+    on_event: Callable[[ToolEvent], None] | None = None  # a tool has finished
     on_text: TextCallback | None = None
 
 
@@ -142,6 +143,8 @@ class MaintenanceAgent:
                 if needs_confirmation(call):
                     to_confirm.append(call)
                 else:
+                    if progress.on_tool_start:
+                        progress.on_tool_start(call)
                     event = self._execute(conversation, call)
                     events.append(event)
                     if progress.on_event:
@@ -150,7 +153,7 @@ class MaintenanceAgent:
             if to_confirm:
                 conversation.pending = to_confirm
                 return AgentReply(
-                    text=response.content or "Please confirm the following action(s).",
+                    text=response.content or "Please check this before I go ahead.",
                     events=events,
                     pending=[describe_call(call) for call in to_confirm],
                 )

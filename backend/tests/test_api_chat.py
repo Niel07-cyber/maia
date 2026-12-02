@@ -170,8 +170,9 @@ def test_stream_sends_tools_and_text_then_the_full_reply(
     assert response.headers["content-type"].startswith("text/event-stream")
     events = read_events(response.text)
     kinds = [kind for kind, _ in events]
-    assert kinds[0] == "tool" and kinds[-1] == "reply"
-    assert events[0][1]["name"] == "check_stock" and events[0][1]["ok"] is True
+    assert kinds[:2] == ["tool_start", "tool"] and kinds[-1] == "reply"
+    assert events[0][1] == {"name": "check_stock", "arguments": {"part_number": "BP-2207"}}
+    assert events[1][1]["name"] == "check_stock" and events[1][1]["ok"] is True
     streamed = "".join(data["delta"] for kind, data in events if kind == "text")
     assert streamed.strip() == "6 brake pads available."
     assert events[-1][1]["text"] == "6 brake pads available."

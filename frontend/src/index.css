@@ -1,7 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
-@import '@fontsource-variable/geist';
 
 @custom-variant dark (&:is(.dark *));
 
@@ -42,7 +41,6 @@
 
 @theme inline {
   --font-heading: var(--font-sans);
-  --font-sans: 'Geist Variable', sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -130,13 +128,15 @@
 }
 
 /* ---------- MAIA theme ----------
-   Graphite for structure, hi-vis yellow for anything that needs the technician's attention,
-   and the four signal colours for the assessment bands. A dark "night shift" variant below.
-   Kept last so it overrides the defaults. */
+   Graphite for structure, hi-vis yellow only where a person must act (the mark, sign-off,
+   focus), and the four signal colours for the assessment bands. The Fleeva type system:
+   Instrument Sans for text and labels, Rethink Sans with tight tracking for headings and
+   buttons. A dark "night shift" variant below. Kept last so it overrides the defaults. */
 
 @theme inline {
-  --font-sans: 'Rethink Sans Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-display: 'Unbounded Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Rethink Sans Variable', 'Instrument Sans Variable', ui-sans-serif, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, monospace;
   --color-chrome: var(--chrome);
   --color-chrome-foreground: var(--chrome-foreground);
   --color-hivis: var(--hivis);
@@ -149,8 +149,8 @@
 }
 
 :root {
-  --radius: 0.75rem;
-  --background: #eff0f2;
+  --radius: 0.375rem;
+  --background: #f4f4f2;
   --foreground: #1d2025;
   --card: #ffffff;
   --card-foreground: #1d2025;
@@ -163,8 +163,8 @@
   --accent: #e6e7ea;
   --accent-foreground: #1d2025;
   --destructive: #c8372d;
-  --border: #dadce0;
-  --input: #dadce0;
+  --border: #dcdcd7;
+  --input: #cfcfca;
   --ring: #f2b705;
   --ink: #1d2025;
   --chrome: #2a2e35;
@@ -177,16 +177,16 @@
   --signal-red: #d33a2c;
 }
 
-/* Night shift: in the dark, the hi-vis yellow becomes the action colour. */
+/* Night shift: low glare. Hi-vis yellow stays reserved for the mark, sign-off and focus. */
 .dark {
   --background: #16181c;
   --foreground: #e9eaec;
-  --card: #1f2227;
+  --card: #1c1f23;
   --card-foreground: #e9eaec;
-  --primary: #f5c400;
+  --primary: #e9eaec;
   --primary-foreground: #16181c;
-  --secondary: #2b2f36;
-  --secondary-foreground: #f5c400;
+  --secondary: #262a30;
+  --secondary-foreground: #e9eaec;
   --muted: #262a30;
   --muted-foreground: #9aa0a8;
   --accent: #2b2f36;
@@ -204,5 +204,81 @@
   html {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+  }
+  /* Small uppercase labels above a group, as on the Fleeva site. */
+  .kicker {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-muted-foreground);
+  }
+}
+
+/* "Thinking…", "Searching the manual…": a soft light sweeps across the text while MAIA works. */
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.shimmer-text {
+  background: linear-gradient(
+      90deg,
+      var(--color-muted-foreground) 35%,
+      var(--color-foreground) 50%,
+      var(--color-muted-foreground) 65%
+    )
+    0 0 / 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: shimmer 2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-text {
+    animation: none;
+    background: none;
+    color: var(--color-muted-foreground);
+  }
+}
+
+/* Fleeva's hover: a fill slides in from the right with the control's own rounded corners.
+   Set --sweep (fill) and --sweep-fg (text and icon) on the element; a .group parent hovering
+   (a whole procedure row, say) triggers it too. */
+.sweep {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  transition:
+    color 0.3s,
+    border-color 0.3s;
+}
+.sweep::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 0;
+  border-radius: inherit;
+  background: var(--sweep, var(--hivis));
+  transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.sweep:not(:disabled):hover,
+.group:not(:disabled):hover .sweep {
+  color: var(--sweep-fg, var(--hivis-foreground));
+  border-color: var(--sweep, var(--hivis));
+}
+.sweep:not(:disabled):hover::before,
+.group:not(:disabled):hover .sweep::before {
+  width: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sweep::before {
+    transition: none;
   }
 }

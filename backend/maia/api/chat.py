@@ -146,7 +146,8 @@ def _stream(
     store: ConversationStore, session_id: str, run: Callable[[Progress], AgentReply]
 ) -> StreamingResponse:
     """Run the turn in a worker thread and send what it produces as Server-Sent Events:
-    "tool" (one tool call), "text" (a piece of the reply), then "reply" (the full reply,
+    "tool_start" (a tool is about to run, with its arguments), "tool" (it has finished),
+    "text" (a piece of the reply), then "reply" (the full reply,
     which replaces the pieces) or "error". If the browser goes away, the turn still
     finishes, so the conversation stays consistent."""
     events: queue.Queue[Any] = queue.Queue()
@@ -160,6 +161,9 @@ def _stream(
                 reply = _call_agent(
                     lambda: run(
                         Progress(
+                            on_tool_start=lambda c: put(
+                                "tool_start", {"name": c.name, "arguments": c.arguments}
+                            ),
                             on_event=lambda e: put("tool", EventOut.from_event(e).model_dump()),
                             on_text=lambda delta: put("text", {"delta": delta}),
                         )
